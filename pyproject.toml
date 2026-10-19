@@ -1,0 +1,31 @@
+[project]
+dependencies = [
+  "beautifulsoup4>=4.14,<5",
+  "matplotlib>=3.10,<4",
+  "numpy>=2.3,<3",
+  "pandas>=2.3,<4",
+  "requests>=2.32,<3",
+  "scikit-learn>=1.7,<2",
+  "torch==2.9.1",
+]
+description = "CIS 5190 final project"
+name = "cis5190-news-source-classification"
+readme = "README.md"
+requires-python = ">=3.14,<3.15"
+version = "0.1.0"
+
+[dependency-groups]
+dev = [
+  "gdown>=5.2,<6",
+  "ipykernel>=7,<8",
+  "pytest>=8.4,<10",
+  "ruff>=0.14,<1",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+extend-exclude = ["starter"]
+line-length = 100
+target-version = "py314"

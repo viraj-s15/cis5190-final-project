@@ -1,0 +1,5 @@
+/data/
+/artifacts/
+/runs/
+*.pt
+*.pth
