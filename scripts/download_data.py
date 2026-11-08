@@ -1,9 +1,3 @@
-"""Download the official Project B dataset and unmodified course starter code.
-
-Run from final_project with: uv run python scripts/download_data.py
-Source: the News project folder linked in the project brief, Sections 2 and 4.
-"""
-
 import argparse
 import csv
 import hashlib

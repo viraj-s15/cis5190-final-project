@@ -140,3 +140,13 @@ def assign_splits(data: pd.DataFrame, n_folds: int = 20, seed: int = 0) -> pd.Se
         elif fold < 6:
             split.iloc[idx] = "val"
     return split
+
+
+if __name__ == "__main__":
+    import sys
+
+    csv_path = sys.argv[1] if len(sys.argv) > 1 else "data/raw/url_train.csv"
+    X, y = prepare_data(csv_path)
+    print(f"{len(X)} rows")
+    for x, label in list(zip(X, y))[:5]:
+        print(label or "-", x)
