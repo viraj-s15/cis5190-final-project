@@ -1,11 +1,4 @@
-"""Hashed n-gram embedding + logistic regression for Project B.
-
-Each URL path is turned into word (1-2) and character (2-5) n-grams, hashed into a
-fixed number of buckets (hashing trick), then scored with a linear classifier
-(``EmbeddingBag`` sum -> 2 logits). That is multinomial logistic regression on a
-basic hashed bag-of-ngrams embedding — a pure ``torch`` module so ``model.pt``
-loads under the leaderboard's ``weights_only`` ``torch.load``.
-"""
+"""Hashed n-gram embedding + logistic regression."""
 
 from __future__ import annotations
 
@@ -28,7 +21,6 @@ def _stable_hash(token: str, num_buckets: int) -> int:
 
 
 def extract_ngrams(text: str, *, use_char: bool = True) -> list[str]:
-    """Word unigrams/bigrams and optional char_wb 2–5 grams, matching the TF-IDF view."""
     text = (text or "").lower()
     words = _WORD_RE.findall(text)
     grams: list[str] = []
@@ -54,7 +46,7 @@ def texts_to_bag(
     *,
     use_char: bool = True,
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    """Flatten hashed n-gram ids + EmbeddingBag offsets for a batch of texts."""
+    """Flatten hashed n-gram ids + EmbeddingBag offsets for text batches."""
     all_ids: list[int] = []
     offsets: list[int] = []
     cursor = 0
@@ -84,11 +76,11 @@ class NewsClassifier(nn.Module):
         self.num_buckets = int(num_buckets)
         self.num_classes = int(num_classes)
         self.use_char = bool(use_char)
-        # Sum of per-ngram class weights == linear model on hashed bag features.
         self.embedding = nn.EmbeddingBag(self.num_buckets, self.num_classes, mode="sum")
         self.bias = nn.Parameter(torch.zeros(self.num_classes))
         self.label_names: list[str] = list(LABELS)
-        # Optional local convenience load; the evaluator loads via load_state_dict.
+
+        # Local load
         if weights_path and weights_path != "__no_weights__.pth":
             self._try_load(weights_path)
 
@@ -136,7 +128,7 @@ class NewsClassifier(nn.Module):
 
 
 class Model(NewsClassifier):
-    """Alias expected by some evaluators / templates."""
+    """"""
 
 
 def get_model() -> NewsClassifier:
@@ -149,7 +141,6 @@ def save_checkpoint(
     *,
     label_names: Sequence[str] | None = None,
 ) -> None:
-    """Save a weights-only-friendly checkpoint (state_dict wrapper)."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     names = list(label_names) if label_names is not None else list(model.label_names)

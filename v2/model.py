@@ -1,9 +1,4 @@
-"""v2: hashed n-gram logreg + structural URL features for Project B.
-
-Same bag-of-ngrams EmbeddingBag as v1, plus a linear head over path-structure
-features (segment count, NBC-style ID, /select, slug length, year flag).
-All features are derived from the path string alone at inference time.
-"""
+""" v2: hashed n-gram logreg + structural URL features"""
 
 from __future__ import annotations
 

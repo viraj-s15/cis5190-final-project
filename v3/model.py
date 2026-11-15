@@ -1,8 +1,8 @@
 """v3: ensemble of structure-aware hashed logreg + neural bag MLP.
 
 Branch A mirrors v2 (ngram EmbeddingBag sum + structural Linear).
-Branch B is the course-style hashed EmbeddingBag(mean) -> ReLU -> Linear.
-Fusion averages the two logit vectors. One ``NewsClassifier`` / one ``model.pt``.
+Branch B is hashed EmbeddingBag(mean) -> ReLU -> Linear.
+Fusion averages the two logit vectors.
 """
 
 from __future__ import annotations
@@ -227,7 +227,7 @@ class NewsClassifier(nn.Module):
 
 
 class Model(NewsClassifier):
-    """Alias expected by some evaluators / templates."""
+    """ """
 
 
 def get_model() -> NewsClassifier:
