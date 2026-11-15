@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from pathlib import Path
 from typing import Iterable, List, Sequence
 
 import torch
@@ -143,14 +144,12 @@ def get_model() -> NewsClassifier:
 
 
 def save_checkpoint(
-    path: str | object,
+    path: str | Path,
     model: NewsClassifier,
     *,
     label_names: Sequence[str] | None = None,
 ) -> None:
     """Save a weights-only-friendly checkpoint (state_dict wrapper)."""
-    from pathlib import Path
-
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     names = list(label_names) if label_names is not None else list(model.label_names)

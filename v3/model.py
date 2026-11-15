@@ -1,0 +1,246 @@
+"""v3: ensemble of structure-aware hashed logreg + neural bag MLP.
+
+Branch A mirrors v2 (ngram EmbeddingBag sum + structural Linear).
+Branch B is the course-style hashed EmbeddingBag(mean) -> ReLU -> Linear.
+Fusion averages the two logit vectors. One ``NewsClassifier`` / one ``model.pt``.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import math
+import re
+from pathlib import Path
+from typing import Iterable, List, Sequence
+
+import torch
+import torch.nn as nn
+
+LABELS = ("FoxNews", "NBC")
+
+_WORD_RE = re.compile(r"[a-z0-9]+")
+_ID_RE = re.compile(r"-(ncna|rcna)(\d+)$")
+_YEAR_RE = re.compile(r"20[12]\d")
+
+STRUCT_DIM = 5
+
+
+def _stable_hash(token: str, num_buckets: int) -> int:
+    digest = hashlib.md5(token.encode("utf-8")).hexdigest()
+    return int(digest, 16) % num_buckets
+
+
+def extract_ngrams(text: str, *, use_char: bool = True) -> list[str]:
+    text = (text or "").lower()
+    words = _WORD_RE.findall(text)
+    grams: list[str] = list(words)
+    grams.extend(f"{a}_{b}" for a, b in zip(words, words[1:]))
+    if use_char:
+        chunks = re.split(r"[^a-z0-9]+", text)
+        for chunk in chunks:
+            if not chunk:
+                continue
+            padded = f" {chunk} "
+            for n in range(2, 6):
+                if len(padded) < n:
+                    continue
+                grams.extend(padded[i : i + n] for i in range(len(padded) - n + 1))
+    return grams
+
+
+def simple_tokenize(text: str) -> list[str]:
+    text = (text or "").lower()
+    text = re.sub(r"[^a-z0-9]+", " ", text)
+    return [t for t in text.split() if t]
+
+
+def structural_features(path: str) -> list[float]:
+    path = (path or "").lower().strip()
+    segments = [s for s in path.split("/") if s]
+    slug = segments[-1] if segments else ""
+    clean_slug = _ID_RE.sub("", slug)
+    words = [w for w in clean_slug.split("-") if w]
+    return [
+        float(len(segments)) / 5.0,
+        1.0 if _ID_RE.search(slug) else 0.0,
+        1.0 if (segments and segments[0] == "select") else 0.0,
+        math.log1p(len(words)) / 3.0,
+        1.0 if _YEAR_RE.search(clean_slug) else 0.0,
+    ]
+
+
+def texts_to_bag(
+    texts: Sequence[str],
+    num_buckets: int,
+    *,
+    use_char: bool = True,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    all_ids: list[int] = []
+    offsets: list[int] = []
+    cursor = 0
+    for text in texts:
+        offsets.append(cursor)
+        grams = extract_ngrams(text, use_char=use_char)
+        ids = [_stable_hash(g, num_buckets) for g in grams] or [0]
+        all_ids.extend(ids)
+        cursor += len(ids)
+    return (
+        torch.tensor(all_ids, dtype=torch.long),
+        torch.tensor(offsets, dtype=torch.long),
+    )
+
+
+def texts_to_word_bag(
+    texts: Sequence[str],
+    num_buckets: int,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    all_ids: list[int] = []
+    offsets: list[int] = []
+    cursor = 0
+    for text in texts:
+        offsets.append(cursor)
+        tokens = simple_tokenize(text)
+        ids = [_stable_hash(tok, num_buckets) for tok in tokens] or [0]
+        all_ids.extend(ids)
+        cursor += len(ids)
+    return (
+        torch.tensor(all_ids, dtype=torch.long),
+        torch.tensor(offsets, dtype=torch.long),
+    )
+
+
+def texts_to_struct(texts: Sequence[str]) -> torch.Tensor:
+    return torch.tensor([structural_features(t) for t in texts], dtype=torch.float32)
+
+
+class NewsClassifier(nn.Module):
+    """Ensemble leaderboard entry: ``predict(batch)`` -> FoxNews/NBC labels."""
+
+    def __init__(
+        self,
+        num_buckets: int = 200_000,
+        mlp_buckets: int = 50_000,
+        embed_dim: int = 128,
+        hidden_dim: int = 128,
+        num_classes: int = 2,
+        use_char: bool = True,
+        weights_path: str | None = None,
+    ) -> None:
+        super().__init__()
+        self.num_buckets = int(num_buckets)
+        self.mlp_buckets = int(mlp_buckets)
+        self.num_classes = int(num_classes)
+        self.use_char = bool(use_char)
+
+        # Branch A: structure-aware hashed logreg (v2).
+        self.logreg_embedding = nn.EmbeddingBag(
+            self.num_buckets, self.num_classes, mode="sum"
+        )
+        self.struct_linear = nn.Linear(STRUCT_DIM, self.num_classes)
+        self.logreg_bias = nn.Parameter(torch.zeros(self.num_classes))
+
+        # Branch B: course-style neural bag.
+        self.mlp_embedding = nn.EmbeddingBag(self.mlp_buckets, embed_dim, mode="mean")
+        self.mlp_fc = nn.Sequential(
+            nn.Linear(embed_dim, hidden_dim),
+            nn.ReLU(),
+            nn.Linear(hidden_dim, self.num_classes),
+        )
+
+        self.label_names: list[str] = list(LABELS)
+        if weights_path and weights_path != "__no_weights__.pth":
+            self._try_load(weights_path)
+
+    def _try_load(self, path: str) -> None:
+        try:
+            blob = torch.load(path, map_location="cpu", weights_only=True)
+        except Exception:
+            try:
+                blob = torch.load(path, map_location="cpu", weights_only=False)
+            except Exception:
+                return
+        names = None
+        state = blob
+        if isinstance(blob, dict):
+            names = blob.get("label_names")
+            state = blob.get("state_dict", blob)
+        if isinstance(state, dict):
+            filtered = {k: v for k, v in state.items() if isinstance(v, torch.Tensor)}
+            if filtered:
+                self.load_state_dict(filtered, strict=False)
+        if names:
+            self.label_names = [str(x) for x in names]
+
+    def logreg_logits(
+        self,
+        token_ids: torch.Tensor,
+        offsets: torch.Tensor,
+        struct_feats: torch.Tensor,
+    ) -> torch.Tensor:
+        return (
+            self.logreg_embedding(token_ids, offsets)
+            + self.struct_linear(struct_feats)
+            + self.logreg_bias
+        )
+
+    def mlp_logits(self, token_ids: torch.Tensor, offsets: torch.Tensor) -> torch.Tensor:
+        x = self.mlp_embedding(token_ids, offsets)
+        return self.mlp_fc(x)
+
+    def forward(
+        self,
+        ngram_ids: torch.Tensor,
+        ngram_offsets: torch.Tensor,
+        struct_feats: torch.Tensor,
+        word_ids: torch.Tensor,
+        word_offsets: torch.Tensor,
+    ) -> torch.Tensor:
+        a = self.logreg_logits(ngram_ids, ngram_offsets, struct_feats)
+        b = self.mlp_logits(word_ids, word_offsets)
+        return 0.5 * (a + b)
+
+    def logits_for_texts(self, texts: Sequence[str]) -> torch.Tensor:
+        device = self.logreg_bias.device
+        ngram_ids, ngram_offsets = texts_to_bag(
+            texts, self.num_buckets, use_char=self.use_char
+        )
+        word_ids, word_offsets = texts_to_word_bag(texts, self.mlp_buckets)
+        struct = texts_to_struct(texts)
+        return self.forward(
+            ngram_ids.to(device),
+            ngram_offsets.to(device),
+            struct.to(device),
+            word_ids.to(device),
+            word_offsets.to(device),
+        )
+
+    @torch.no_grad()
+    def predict(self, batch: Iterable[object]) -> List[str]:
+        self.eval()
+        texts = ["" if x is None else str(x) for x in batch]
+        if not texts:
+            return []
+        logits = self.logits_for_texts(texts)
+        idxs = torch.argmax(logits, dim=-1).cpu().tolist()
+        names = self.label_names
+        return [names[i] if 0 <= i < len(names) else names[0] for i in idxs]
+
+
+class Model(NewsClassifier):
+    """Alias expected by some evaluators / templates."""
+
+
+def get_model() -> NewsClassifier:
+    return NewsClassifier()
+
+
+def save_checkpoint(
+    path: str | Path,
+    model: NewsClassifier,
+    *,
+    label_names: Sequence[str] | None = None,
+) -> None:
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    names = list(label_names) if label_names is not None else list(model.label_names)
+    torch.save({"state_dict": model.state_dict(), "label_names": names}, path)

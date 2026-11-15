@@ -1,9 +1,14 @@
-"""Hashed n-gram embedding + logistic regression for Project B."""
+"""v2: hashed n-gram logreg + structural URL features for Project B.
 
+Same bag-of-ngrams EmbeddingBag as v1, plus a linear head over path-structure
+features (segment count, NBC-style ID, /select, slug length, year flag).
+All features are derived from the path string alone at inference time.
+"""
 
 from __future__ import annotations
 
 import hashlib
+import math
 import re
 from pathlib import Path
 from typing import Iterable, List, Sequence
@@ -11,9 +16,13 @@ from typing import Iterable, List, Sequence
 import torch
 import torch.nn as nn
 
-LABELS = ("FoxNews", "NBC")  # alphabetical; index 0 / 1
+LABELS = ("FoxNews", "NBC")
 
 _WORD_RE = re.compile(r"[a-z0-9]+")
+_ID_RE = re.compile(r"-(ncna|rcna)(\d+)$")
+_YEAR_RE = re.compile(r"20[12]\d")
+
+STRUCT_DIM = 5
 
 
 def _stable_hash(token: str, num_buckets: int) -> int:
@@ -24,11 +33,9 @@ def _stable_hash(token: str, num_buckets: int) -> int:
 def extract_ngrams(text: str, *, use_char: bool = True) -> list[str]:
     text = (text or "").lower()
     words = _WORD_RE.findall(text)
-    grams: list[str] = []
-    grams.extend(words)
+    grams: list[str] = list(words)
     grams.extend(f"{a}_{b}" for a, b in zip(words, words[1:]))
     if use_char:
-        # char_wb: pad each whitespace-separated chunk (URL uses / and - as breaks)
         chunks = re.split(r"[^a-z0-9]+", text)
         for chunk in chunks:
             if not chunk:
@@ -41,13 +48,34 @@ def extract_ngrams(text: str, *, use_char: bool = True) -> list[str]:
     return grams
 
 
+def structural_features(path: str) -> list[float]:
+    """Dense structure vector derived only from a normalized path."""
+    path = (path or "").lower().strip()
+    segments = [s for s in path.split("/") if s]
+    slug = segments[-1] if segments else ""
+    clean_slug = _ID_RE.sub("", slug)
+    words = [w for w in clean_slug.split("-") if w]
+    n_segments = float(len(segments))
+    has_id = 1.0 if _ID_RE.search(slug) else 0.0
+    is_select = 1.0 if (segments and segments[0] == "select") else 0.0
+    n_words = float(len(words))
+    has_year = 1.0 if _YEAR_RE.search(clean_slug) else 0.0
+    # Mild scaling so magnitudes sit near binary flags.
+    return [
+        n_segments / 5.0,
+        has_id,
+        is_select,
+        math.log1p(n_words) / 3.0,
+        has_year,
+    ]
+
+
 def texts_to_bag(
     texts: Sequence[str],
     num_buckets: int,
     *,
     use_char: bool = True,
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    """Flatten hashed n-gram ids + EmbeddingBag offsets for a batch of texts."""
     all_ids: list[int] = []
     offsets: list[int] = []
     cursor = 0
@@ -61,6 +89,10 @@ def texts_to_bag(
         torch.tensor(all_ids, dtype=torch.long),
         torch.tensor(offsets, dtype=torch.long),
     )
+
+
+def texts_to_struct(texts: Sequence[str]) -> torch.Tensor:
+    return torch.tensor([structural_features(t) for t in texts], dtype=torch.float32)
 
 
 class NewsClassifier(nn.Module):
@@ -77,11 +109,10 @@ class NewsClassifier(nn.Module):
         self.num_buckets = int(num_buckets)
         self.num_classes = int(num_classes)
         self.use_char = bool(use_char)
-        # Sum of per-ngram class weights == linear model on hashed bag features.
         self.embedding = nn.EmbeddingBag(self.num_buckets, self.num_classes, mode="sum")
+        self.struct_linear = nn.Linear(STRUCT_DIM, self.num_classes)
         self.bias = nn.Parameter(torch.zeros(self.num_classes))
         self.label_names: list[str] = list(LABELS)
-        # Optional local convenience load; the evaluator loads via load_state_dict.
         if weights_path and weights_path != "__no_weights__.pth":
             self._try_load(weights_path)
 
@@ -105,16 +136,27 @@ class NewsClassifier(nn.Module):
         if names:
             self.label_names = [str(x) for x in names]
 
-    def forward(self, token_ids: torch.Tensor, offsets: torch.Tensor) -> torch.Tensor:
-        return self.embedding(token_ids, offsets) + self.bias
+    def forward(
+        self,
+        token_ids: torch.Tensor,
+        offsets: torch.Tensor,
+        struct_feats: torch.Tensor,
+    ) -> torch.Tensor:
+        ngram_logits = self.embedding(token_ids, offsets)
+        struct_logits = self.struct_linear(struct_feats)
+        return ngram_logits + struct_logits + self.bias
 
     def logits_for_texts(self, texts: Sequence[str]) -> torch.Tensor:
         token_ids, offsets = texts_to_bag(
             texts, self.num_buckets, use_char=self.use_char
         )
-        token_ids = token_ids.to(self.bias.device)
-        offsets = offsets.to(self.bias.device)
-        return self.forward(token_ids, offsets)
+        struct = texts_to_struct(texts)
+        device = self.bias.device
+        return self.forward(
+            token_ids.to(device),
+            offsets.to(device),
+            struct.to(device),
+        )
 
     @torch.no_grad()
     def predict(self, batch: Iterable[object]) -> List[str]:
@@ -142,7 +184,6 @@ def save_checkpoint(
     *,
     label_names: Sequence[str] | None = None,
 ) -> None:
-    """Save a weights-only-friendly checkpoint (state_dict wrapper)."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     names = list(label_names) if label_names is not None else list(model.label_names)
