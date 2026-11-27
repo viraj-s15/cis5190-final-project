@@ -109,7 +109,9 @@ def train_epoch(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", choices=["v1", "v2", "v3", "v4", "v5", "v7"], required=True)
+    parser.add_argument(
+        "--version", choices=["v1", "v2", "v3", "v4", "v5", "v7", "v8"], required=True
+    )
     parser.add_argument("--csv", type=Path, default=ROOT / "data" / "raw" / "url_train.csv")
     parser.add_argument("--text-view", choices=["full", "no_id", "slug"], default="full")
     parser.add_argument("--epochs", type=int, default=10)
@@ -125,7 +127,7 @@ def main() -> None:
     # MLP branch benefits from a slightly lower LR.
     if args.version in ("v3", "v4") and args.lr == 0.05:
         args.lr = 0.01
-    if args.version in ("v5", "v7") and args.lr == 0.05:
+    if args.version in ("v5", "v7", "v8") and args.lr == 0.05:
         args.lr = 1e-3
 
     run_start = time.perf_counter()

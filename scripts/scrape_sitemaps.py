@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from preprocess import NBC, normalize_path, read_urls, split_url
 
-TRAIN_CSV = ROOT / "data/raw/url_train.csv"
+TRAIN_CSV = ROOT / "data/raw/url_train_2026-11-27.csv"
 OUTPUT_CSV = ROOT / "data/raw/scraped_urls.csv"
 CACHE_DIR = ROOT / "data/raw/sitemap_cache"
 
@@ -33,6 +33,7 @@ RETRY_STATUSES = {429, 500, 502, 503, 504}
 NBC_SELECT_SHARE = 0.25
 
 NBC_ARTICLE_SITEMAP = re.compile(r"/sitemap-(\d{4})-\d{2}-article\.xml$")
+NBC_VIDEO_SITEMAP = re.compile(r"/sitemap-(\d{4})-\d{2}-video\.xml$")
 
 
 class Source(BaseModel, ABC):
@@ -77,7 +78,20 @@ class NbcHubSource(NbcSource):
         return url.endswith("/sitemap-curations")
 
 
-SOURCES: list[Source] = [FoxSource(), NbcSource(), FoxHubSource(), NbcHubSource()]
+# the new starter csv has a lot of nbc video links so we scrape them too
+class NbcVideoSource(NbcSource):
+    def keep_sitemap(self, url: str, since_year: int) -> bool:
+        match = NBC_VIDEO_SITEMAP.search(url)
+        return bool(match) and int(match[1]) >= since_year
+
+
+SOURCES: list[Source] = [
+    FoxSource(),
+    NbcSource(),
+    FoxHubSource(),
+    NbcHubSource(),
+    NbcVideoSource(),
+]
 
 
 class Entry(BaseModel):
