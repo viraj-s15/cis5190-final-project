@@ -11,6 +11,7 @@ YEAR_PATTERN = re.compile(r"20[12]\d")
 
 
 def read_urls(csv_path: str) -> list[str]:
+    """Read the `url` column. Keeps every row in order."""
     df = pd.read_csv(csv_path, dtype=str, keep_default_na=False)
     if "url" not in df.columns:
         df = pd.read_csv(csv_path, dtype=str, keep_default_na=False, header=None)
@@ -19,6 +20,7 @@ def read_urls(csv_path: str) -> list[str]:
 
 
 def label_from_host(host: str) -> str:
+    """FoxNews, NBC, or empty if unknown."""
     host = (host or "").lower()
     if "foxnews" in host:
         return FOX
@@ -28,6 +30,7 @@ def label_from_host(host: str) -> str:
 
 
 def split_url(url: str) -> tuple[str, str]:
+    """Return (path, label). Grader input has no hostname, so the label is empty."""
     url = (url or "").strip()
     if url.startswith("/"):
         return url, ""  # grader input
@@ -38,6 +41,7 @@ def split_url(url: str) -> tuple[str, str]:
 
 
 def normalize_path(path: str) -> str:
+    """Lowercase, decode, and remove the query, fragment, and extra slashes."""
     path = (path or "").split("#", 1)[0].split("?", 1)[0]
     path = unquote(path).strip().lower()
     path = re.sub(r"/+", "/", path).rstrip("/")
@@ -47,6 +51,7 @@ def normalize_path(path: str) -> str:
 
 
 def path_features(path: str) -> dict:
+    """Features from a normalized path. These are the URL-structure features from exploration notebook."""
     segments = [s for s in path.split("/") if s]
     slug = segments[-1] if segments else ""
     id_match = ID_PATTERN.search(slug)
@@ -68,6 +73,7 @@ def path_features(path: str) -> dict:
 
 
 def text_views(path: str, features: dict) -> dict:
+    """The three inputs compared in exploration section 6."""
     return {
         "text_full": path,
         "text_no_id": ID_PATTERN.sub("", path),
@@ -76,11 +82,13 @@ def text_views(path: str, features: dict) -> dict:
 
 
 def dup_key(clean_slug: str) -> str:
+    """Near-duplicate key. Drops years, keeps the first 4 words."""
     no_years = re.sub(r"-?20[12]\d", "", clean_slug)
     return "-".join([w for w in no_years.split("-") if w][:4])
 
 
 def page_type(label: str, features: dict) -> str:
+    """Page type from exploration section 5."""
     if features["top_section"] == "select":
         return "shopping"
     if label == NBC and not features["has_id"]:
@@ -89,6 +97,7 @@ def page_type(label: str, features: dict) -> str:
 
 
 def prepare_data(csv_path: str) -> tuple[list[str], list[str]]:
+    """Grader entry point. One normalized path per row, in order."""
     X: list[str] = []
     y: list[str] = []
     for url in read_urls(csv_path):
@@ -99,6 +108,7 @@ def prepare_data(csv_path: str) -> tuple[list[str], list[str]]:
 
 
 def build_dataset(urls: list[str]) -> pd.DataFrame:
+    """One row per URL with all features."""
     rows = []
     for url in urls:
         raw_path, label = split_url(url)
