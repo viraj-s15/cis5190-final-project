@@ -17,7 +17,9 @@ version = "0.1.0"
 [dependency-groups]
 dev = [
   "gdown>=5.2,<6",
+  "httpx>=0.29,<1",
   "ipykernel>=7,<8",
+  "pydantic>=2.14,<3",
   "pytest>=8.4,<10",
   "ruff>=0.14,<1",
 ]
