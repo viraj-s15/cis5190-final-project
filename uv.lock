@@ -188,6 +188,7 @@ dev = [
     { name = "pydantic" },
     { name = "pytest" },
     { name = "ruff" },
+    { name = "tqdm" },
 ]
 
 [package.metadata]
@@ -209,6 +210,7 @@ dev = [
     { name = "pydantic", specifier = ">=2.14,<3" },
     { name = "pytest", specifier = ">=8.4,<10" },
     { name = "ruff", specifier = ">=0.14,<1" },
+    { name = "tqdm", specifier = ">=4.67,<5" },
 ]
 
 [[package]]

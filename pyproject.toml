@@ -22,6 +22,7 @@ dev = [
   "pydantic>=2.14,<3",
   "pytest>=8.4,<10",
   "ruff>=0.14,<1",
+  "tqdm>=4.67,<5",
 ]
 
 [tool.uv]

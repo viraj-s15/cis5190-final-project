@@ -32,8 +32,8 @@ def label_from_host(host: str) -> str:
 def split_url(url: str) -> tuple[str, str]:
     """Return (path, label). Grader input has no hostname, so the label is empty."""
     url = (url or "").strip()
-    if url.startswith("/"):
-        return url, ""  # grader input
+    if url.startswith("/") or ("://" not in url and "." not in url.split("/", 1)[0]):
+        return url, ""  # grader input, with or without the leading slash
     if url and "://" not in url:
         url = "https://" + url  # e.g. "www.foxnews.com/politics/..."
     parts = urlsplit(url)

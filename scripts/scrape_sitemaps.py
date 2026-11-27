@@ -39,6 +39,7 @@ class Source(BaseModel, ABC):
     model_config = ConfigDict(frozen=True)
 
     index_url: str
+    is_hub: bool = False
 
     @abstractmethod
     def keep_sitemap(self, url: str, since_year: int) -> bool: ...
@@ -61,7 +62,22 @@ class NbcSource(Source):
         return bool(match) and int(match[1]) >= since_year
 
 
-SOURCES: list[Source] = [FoxSource(), NbcSource()]
+# topic pages like /politics/tim-ryan, the starter data doesnt have any for fox (might be the problem)
+class FoxHubSource(FoxSource):
+    is_hub: bool = True
+
+    def keep_sitemap(self, url: str, since_year: int) -> bool:
+        return "type=categories" in url
+
+
+class NbcHubSource(NbcSource):
+    is_hub: bool = True
+
+    def keep_sitemap(self, url: str, since_year: int) -> bool:
+        return url.endswith("/sitemap-curations")
+
+
+SOURCES: list[Source] = [FoxSource(), NbcSource(), FoxHubSource(), NbcHubSource()]
 
 
 class Entry(BaseModel):
@@ -73,6 +89,7 @@ class Entry(BaseModel):
     # Fox only gives the last edit time, which is mostly close to the publish date,
     # so we use the lastmod month for both sites to establish some sort of standard
     month: str
+    is_hub: bool
 
     @property
     def is_select(self) -> bool:
@@ -118,7 +135,13 @@ def iter_entries(
         for url, lastmod in links:
             path, label = split_url(url)
             if label and lastmod[:7] >= since:
-                yield Entry(url=url, path=normalize_path(path), label=label, month=lastmod[:7])
+                yield Entry(
+                    url=url,
+                    path=normalize_path(path),
+                    label=label,
+                    month=lastmod[:7],
+                    is_hub=source.is_hub,
+                )
         print(f"  {sitemap}: {len(links):,} links")
         # fox pages are from newest to oldest, so once a whole page is older than `since`,
         # there is nothing left on the later pages that we need.
@@ -146,12 +169,16 @@ def sample(entries: list[Entry], per_source: int, rng: random.Random) -> list[En
     by_label: dict[str, list[Entry]] = defaultdict(list)
     for entry in entries:
         by_label[entry.label].append(entry)
+    # same amount of hubs from both sites so the model doesnt learn hub = nbc
+    hub_quota = min(sum(e.is_hub for e in pool) for pool in by_label.values())
     picked: list[Entry] = []
     for label, pool in sorted(by_label.items()):
         select_quota = round(per_source * NBC_SELECT_SHARE) if label == NBC else 0
-        select = [e for e in pool if e.is_select]
-        articles = [e for e in pool if not e.is_select]
-        chosen = rng.sample(select, min(select_quota, len(select)))
+        hubs = [e for e in pool if e.is_hub]
+        select = [e for e in pool if e.is_select and not e.is_hub]
+        articles = [e for e in pool if not e.is_select and not e.is_hub]
+        chosen = rng.sample(hubs, hub_quota)
+        chosen += rng.sample(select, min(select_quota, len(select)))
         chosen += spread_over_months(articles, per_source - len(chosen), rng)
         print(f"{label}: {len(chosen):,} picked from {len(pool):,} candidates")
         picked += chosen

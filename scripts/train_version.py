@@ -7,6 +7,7 @@ import importlib.util
 import random
 import shutil
 import sys
+import time
 from pathlib import Path
 from types import ModuleType
 
@@ -14,6 +15,7 @@ import numpy as np
 import torch
 import torch.nn as nn
 from torch.optim import AdamW
+from tqdm import tqdm
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
@@ -61,7 +63,7 @@ def eval_split(
     total_loss = 0.0
     total_correct = 0
     total = 0
-    for start in range(0, len(texts), batch_size):
+    for start in tqdm(range(0, len(texts), batch_size), desc="eval", unit="batch", leave=False):
         batch_texts = texts[start : start + batch_size]
         targets = y[start : start + batch_size].to(device)
         logits = model.logits_for_texts(batch_texts)
@@ -87,13 +89,16 @@ def train_epoch(
     total_loss = 0.0
     total_correct = 0
     total = 0
-    for start in range(0, len(texts), batch_size):
+    for start in tqdm(range(0, len(texts), batch_size), desc="train", unit="batch", leave=False):
         idx = order[start : start + batch_size]
         batch_texts = [texts[i] for i in idx]
         targets = y[idx].to(device)
         optimizer.zero_grad(set_to_none=True)
-        logits = model.logits_for_texts(batch_texts)
-        loss = criterion(logits, targets)
+        if hasattr(model, "loss_for_texts"):
+            loss, logits = model.loss_for_texts(batch_texts, targets)
+        else:
+            logits = model.logits_for_texts(batch_texts)
+            loss = criterion(logits, targets)
         loss.backward()
         optimizer.step()
         total_loss += float(loss.item()) * len(batch_texts)
@@ -104,21 +109,26 @@ def train_epoch(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", choices=["v1", "v2", "v3"], required=True)
+    parser.add_argument("--version", choices=["v1", "v2", "v3", "v4", "v5", "v7"], required=True)
     parser.add_argument("--csv", type=Path, default=ROOT / "data" / "raw" / "url_train.csv")
     parser.add_argument("--text-view", choices=["full", "no_id", "slug"], default="full")
     parser.add_argument("--epochs", type=int, default=10)
     parser.add_argument("--batch-size", type=int, default=64)
     parser.add_argument("--lr", type=float, default=0.05)
+    # the logreg averages ~150 hashed ngram weights so it learns way slower than the mlp at the same lr
+    parser.add_argument("--logreg-lr", type=float, default=1e-2, help="v5 only, lr for the logreg.")
     parser.add_argument("--weight-decay", type=float, default=1e-5)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--device", type=str, default="cpu")
     args = parser.parse_args()
 
     # MLP branch benefits from a slightly lower LR.
-    if args.version == "v3" and args.lr == 0.05:
+    if args.version in ("v3", "v4") and args.lr == 0.05:
         args.lr = 0.01
+    if args.version in ("v5", "v7") and args.lr == 0.05:
+        args.lr = 1e-3
 
+    run_start = time.perf_counter()
     set_seed(args.seed)
     device = torch.device(args.device)
     version_dir = ROOT / args.version
@@ -145,11 +155,16 @@ def main() -> None:
     labels = {name: encode_labels(frame["label"].tolist()) for name, frame in splits.items()}
 
     model = NewsClassifier(weights_path="__no_weights__.pth").to(device)
-    optimizer = AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
+    if hasattr(model, "param_groups"):
+        params = model.param_groups(args.logreg_lr, args.lr)
+    else:
+        params = model.parameters()
+    optimizer = AdamW(params, lr=args.lr, weight_decay=args.weight_decay)
 
     best_val = -1.0
     best_state = None
     for epoch in range(1, args.epochs + 1):
+        epoch_start = time.perf_counter()
         tr_loss, tr_acc = train_epoch(
             model,
             texts["train"],
@@ -168,7 +183,8 @@ def main() -> None:
         print(
             f"[{args.version}] epoch {epoch:02d} | "
             f"train loss {tr_loss:.4f} acc {tr_acc:.4f} | "
-            f"val loss {va_loss:.4f} acc {va_acc:.4f}"
+            f"val loss {va_loss:.4f} acc {va_acc:.4f} | "
+            f"{time.perf_counter() - epoch_start:.1f}s"
         )
         if va_acc >= best_val:
             best_val = va_acc
@@ -198,6 +214,7 @@ def main() -> None:
     shutil.copy2(ROOT / "src" / "preprocess.py", version_dir / "preprocess.py")
     torch.save(model.state_dict(), version_dir / "model.pt")
     print(f"[{args.version}] Packaged {version_dir / 'model.pt'}")
+    print(f"[{args.version}] Total time {time.perf_counter() - run_start:.1f}s")
 
 
 if __name__ == "__main__":
