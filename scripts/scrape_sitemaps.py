@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from preprocess import NBC, normalize_path, read_urls, split_url
 
-TRAIN_CSV = ROOT / "data/raw/url_train_2026-11-27.csv"
+TRAIN_CSV = ROOT / "data/raw/url_train.csv"
 OUTPUT_CSV = ROOT / "data/raw/scraped_urls.csv"
 CACHE_DIR = ROOT / "data/raw/sitemap_cache"
 

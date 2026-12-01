@@ -10,12 +10,10 @@ import gdown
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE_FOLDER = "https://drive.google.com/drive/folders/1CrpTTqGcI4T7lcrDCsgp_vbw4LAKmNJB"
 FILES = {
-    "data/raw/url_train.csv": "1scp_6TpRLCGCog6zyqMQbRqGvUpJ7JMV",
-    "starter/eval_project_b.py": "1c4w4uCBc_UQUlgyHJ-VGR4qjRimN8rOi",
+    "data/raw/url_train.csv": "1jzPfbgDDQb42P0ht1GkNegA_3s-rNtYY",
     "starter/model_template.py": "1wkQpDmYjiaK2UZZc2eg0K90JmHxj3ioJ",
     "starter/preprocess_template.py": "1vpNggs0qskMDQHJZJ4mUOBNS1G54fXa4",
     "starter/tested_baseline/model.py": "10OHdWubHtHxia-FKCx94Doa5wz_ZNyva",
-    "starter/tested_baseline/preprocess.py": "1MJTbtZT8WVhOYkp4sfz377fPTew-SvwX",
     "starter/tested_baseline/train_baseline.py": "1ws0mRlqlu3nSPcWVqRDxMpKswyW2p8YF",
 }
 
