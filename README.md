@@ -46,24 +46,15 @@ uv run python scripts/compare_versions.py
 
 Upload `submission/model.py`, `preprocess.py`, and `model.pt` with your 6-digit Group ID.
 
-## Run the scraper and train on the combined data
+## Get the latest data and train a new version
 
-`uv run python scripts/scrape_sitemaps.py`
+Set `V` to the new version's folder.
 
-### Combine scraped and existing training csv
-
-`uv run python scripts/combine_scraped_training_csv.py`
-
-### Train
-
-#### Make the train/test splits
-
-`uv run python scripts/build_splits.py --csv data/raw/url_combined.csv`
-
-#### Train it
-
-`uv run python scripts/train_version.py --version v3 --csv data/raw/url_combined.csv`
-
-##### Test it on our own test set
-
-`uv run python starter/eval_project_b.py --model v3/model.py --preprocess v3/preprocess.py --weights v3/model.pt --csv data/raw/url_holdout.csv`
+```bash
+uv run python scripts/download_data.py --force
+uv run python scripts/scrape_sitemaps.py --per-source 50000
+uv run python scripts/combine_scraped_training_csv.py
+V=v8
+uv run python scripts/train_version.py --version $V --csv data/raw/url_combined.csv
+uv run python starter/eval_project_b_2026-11-27.py --model $V/model.py --preprocess $V/preprocess.py --weights $V/model.pt --csv data/raw/url_holdout.csv
+```
