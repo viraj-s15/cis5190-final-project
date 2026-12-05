@@ -110,7 +110,7 @@ def train_epoch(
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--version", choices=["v1", "v2", "v3", "v4", "v5", "v7", "v8"], required=True
+        "--version", choices=["v1", "v2", "v3", "v4", "v5", "v7", "v8", "v9", "v9m"], required=True
     )
     parser.add_argument("--csv", type=Path, default=ROOT / "data" / "raw" / "url_train.csv")
     parser.add_argument("--text-view", choices=["full", "no_id", "slug"], default="full")
@@ -127,7 +127,7 @@ def main() -> None:
     # MLP branch benefits from a slightly lower LR.
     if args.version in ("v3", "v4") and args.lr == 0.05:
         args.lr = 0.01
-    if args.version in ("v5", "v7", "v8") and args.lr == 0.05:
+    if args.version in ("v5", "v7", "v8", "v9") and args.lr == 0.05:
         args.lr = 1e-3
 
     run_start = time.perf_counter()
@@ -194,6 +194,16 @@ def main() -> None:
 
     if best_state is not None:
         model.load_state_dict(best_state)
+
+    # v9 fits the logreg/MLP mix on val after both branches have trained
+    if hasattr(model, "tune_mix"):
+        stats = model.tune_mix(texts["val"], labels["val"], batch_size=args.batch_size)
+        print(
+            f"[{args.version}] mix alpha={stats['alpha']:.1f} | "
+            f"val logreg {stats['logreg_acc']:.4f} | "
+            f"mlp {stats['mlp_acc']:.4f} | "
+            f"mix {stats['mix_acc']:.4f}"
+        )
 
     model.cpu()
     for name in ("train", "val", "test"):
