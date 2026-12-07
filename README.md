@@ -41,15 +41,6 @@ uv run python scripts/train_version.py --version v3
 uv run python scripts/compare_versions.py
 ```
 
-`submission/` currently mirrors **v2** (best overall val + test). Comparison table:
-`artifacts/comparison.md`.
-
-Upload `submission/model.py`, `preprocess.py`, and `model.pt` with your 6-digit Group ID.
-
-## Get the latest data and train a new version
-
-Set `V` to the new version's folder.
-
 ```bash
 uv run python scripts/download_data.py --force
 uv run python scripts/scrape_sitemaps.py --per-source 50000
