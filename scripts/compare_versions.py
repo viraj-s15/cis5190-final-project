@@ -167,7 +167,7 @@ def main() -> None:
     parser.add_argument(
         "--versions",
         nargs="+",
-        default=["v1", "v2", "v3", "v4", "v5", "v7", "v8", "v9"],
+        default=["v1", "v2", "v3", "v4", "v5", "v7", "v8", "v9", "v10"],
     )
     parser.add_argument(
         "--splits",
