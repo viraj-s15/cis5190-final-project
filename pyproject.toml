@@ -1,6 +1,7 @@
 [project]
 dependencies = [
   "beautifulsoup4>=4.14,<5",
+  "gradio>=6.33.0",
   "matplotlib>=3.10,<4",
   "numpy>=2.3,<3",
   "pandas>=2.3,<4",
